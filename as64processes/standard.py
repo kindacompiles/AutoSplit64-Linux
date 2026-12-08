@@ -7,7 +7,7 @@ import as64core
 
 from as64core.resource_utils import resource_path
 
-from as64core import config
+from as64core import config, debug_log
 from as64core.image_utils import is_black, is_white
 from as64core.processing import Process
 
@@ -439,10 +439,17 @@ class ProcessPostFadeout(Process):
     def _death_check(self):
         if 2 < self.loop_time() < 3:
             self._power_found = self._power_check()
+            debug_log.log("power_check", phase="arm", found=self._power_found,
+                          loop=self.loop_time())
         elif self.loop_time() >= 3 and self._power_found:
             self._power_found = self._power_check()
+            debug_log.log("power_check", phase="confirm", found=self._power_found,
+                          loop=self.loop_time())
             if not self._power_found:
+                before = as64core.fadeout_count
                 as64core.fadeout_count = max(as64core.fadeout_count - 2, 0)
+                debug_log.log("death_correction", frm=before,
+                              to=as64core.fadeout_count)
 
     def _power_check(self):
         power_region = as64core.get_region(as64core.POWER_REGION)

@@ -5,11 +5,11 @@ import logging
 import cv2
 import numpy as np
 
-from . import config, livesplit
+from . import config, livesplit, debug_log
 from .resource_utils import resource_path
 from .game_capture import GameCapture
 from .model import Model, PredictionInfo
-from .image_utils import is_black, is_white, convert_to_cv2
+from .image_utils import is_black, is_white, convert_to_cv2, black_ratio, white_ratio
 from .route_loader import load as load_route
 from .processing import ProcessorSwitch
 
@@ -145,6 +145,14 @@ class Base(Thread):
         self._undo_prediction_threshold = config.get("error", "undo_threshold")
         self._minimum_undo_count = config.get("error", "minimum_undo_count")
         self._detailed_output = config.get("advanced", "detailed_console_output")
+
+        # Split-detection event logging. Honour the persisted toggle so a user
+        # can leave it on and capture a full run; the debug window can also flip
+        # it at runtime.
+        if config.get("debug", "split_logging"):
+            from . import paths
+            log_path = paths.data_dir() / "split_debug.log" if config.get("debug", "split_log_to_file") else None
+            debug_log.enable(True, to_file=log_path)
 
         # Star Analysis Function
         if config.get("general", "operation_mode") == as64.CONFIRMATION_MODE:
@@ -329,11 +337,14 @@ class Base(Thread):
         star_region = self._game_capture.get_region(STAR_REGION)
         life_region = self._game_capture.get_region(LIFE_REGION)
 
+        prev_status = as64.fade_status
+
         # Determine the current fade status
         if is_black(star_region, self._black_threshold) and is_black(life_region, self._black_threshold):
             if as64.fade_status == NO_FADE and self._count_fades:
                 as64.fadeout_count += 1
                 as64.xcam_count = 0
+                self._log_fade_increment("fadeout_inc", star_region, life_region)
 
             if is_black(self._game_capture.get_region(RESET_REGION), self._black_threshold) and as64.current_time - self._fade_start_time > self._minimum_fadeout_time:
                 as64.fade_status = FADEOUT_COMPLETE
@@ -343,6 +354,7 @@ class Base(Thread):
             if as64.fade_status == NO_FADE and self._count_fades:
                 as64.fadein_count += 1
                 as64.xcam_count = 0
+                self._log_fade_increment("fadein_inc", star_region, life_region)
 
             if not is_white(self._game_capture.get_region(FADEIN_REGION), self._white_threshold):
                 as64.fade_status = FADEIN_COMPLETE
@@ -351,6 +363,48 @@ class Base(Thread):
         else:
             as64.fade_status = NO_FADE
             self._fade_start_time = as64.current_time
+
+        # Log every status transition. A death's non-monotonic fade can cross
+        # NO_FADE between two black frames; seeing that sequence here is how we
+        # tell a double-count from a single tip-over.
+        if debug_log.is_enabled() and as64.fade_status != prev_status:
+            debug_log.log(
+                "fade_status",
+                to=as64.fade_status,
+                frm=prev_status,
+                star_blk=black_ratio(star_region, self._black_threshold),
+                life_blk=black_ratio(life_region, self._black_threshold),
+                counting=self._count_fades,
+                fo=as64.fadeout_count,
+                fi=as64.fadein_count,
+            )
+
+    def _log_fade_increment(self, event, star_region, life_region):
+        """Emit a detailed record of a fade-count increment (diagnostics only).
+
+        Pixel ratios are only computed when logging is enabled, so the normal
+        detection path pays nothing for this.
+        """
+        if not debug_log.is_enabled():
+            return
+        try:
+            reset_region = self._game_capture.get_region(RESET_REGION)
+            reset_blk = black_ratio(reset_region, self._black_threshold)
+        except Exception:
+            reset_blk = None
+        split = self._current_split
+        debug_log.log(
+            event,
+            fo=as64.fadeout_count,
+            fi=as64.fadein_count,
+            star=as64.star_count,
+            idx=self.split_index(),
+            need_fo=getattr(split, "on_fadeout", None),
+            need_fi=getattr(split, "on_fadein", None),
+            star_blk=black_ratio(star_region, self._black_threshold),
+            life_blk=black_ratio(life_region, self._black_threshold),
+            reset_blk=reset_blk,
+        )
 
     def _analyze_star_count_probability_mode(self):
         try:
@@ -475,20 +529,31 @@ class Base(Thread):
     def split(self):
         # Cool-down period between splits
         if time.time() - as64.last_split < self._split_cooldown:
+            debug_log.log("split_blocked", reason="cooldown",
+                          idx=self.split_index(), star=as64.star_count,
+                          fo=as64.fadeout_count, fi=as64.fadein_count)
             return
 
         # Prevent splitting past the final split
         if self.split_index() == len(self._route.splits):
+            debug_log.log("split_blocked", reason="final",
+                          idx=self.split_index(), star=as64.star_count,
+                          fo=as64.fadeout_count, fi=as64.fadein_count)
             return
 
         # Prevent splitting twice on one X-Cam
         if self._split_on_current_xcam:
+            debug_log.log("split_blocked", reason="xcam_repeat",
+                          idx=self.split_index(), star=as64.star_count,
+                          fo=as64.fadeout_count, fi=as64.fadein_count)
             return
         else:
             self._split_on_current_xcam = True
 
         livesplit.split(self._ls_socket)
         as64.last_split = time.time()
+        debug_log.log("SPLIT", idx=self.split_index(), star=as64.star_count,
+                      fo=as64.fadeout_count, fi=as64.fadein_count)
 
     def reset(self):
         livesplit.reset(self._ls_socket)
@@ -546,7 +611,7 @@ class Base(Thread):
 
     def enable_fade_count(self, enable):
         self._count_fades = enable
-        self._reset_fade_count()
+        self._reset_fade_count("enable_fade_count" if enable else "disable_fade_count")
 
     def enable_xcam_count(self, enable):
         self._count_xcams = enable
@@ -558,7 +623,9 @@ class Base(Thread):
         self._in_game = in_game
 
     def set_star_count(self, star_count):
-        self._reset_fade_count()
+        debug_log.log("star_set", frm=as64.star_count, to=star_count,
+                      idx=self.split_index())
+        self._reset_fade_count("star_count_changed")
         as64.xcam_count = 0
         as64.star_count = star_count
         as64.collection_time = time.time()
@@ -574,9 +641,11 @@ class Base(Thread):
         #     self._reset_occured()
         
         try:
+            prev_idx = self.split_index()
             self._current_split = self._route.splits[index]
 
-            self._reset_fade_count()
+            debug_log.log("split_index_set", frm=prev_idx, to=index)
+            self._reset_fade_count("split_index_changed")
             as64.xcam_count = 0
 
             try:
@@ -625,6 +694,9 @@ class Base(Thread):
         except AttributeError:
             pass
 
-    def _reset_fade_count(self):
+    def _reset_fade_count(self, reason="unspecified"):
+        if debug_log.is_enabled() and (as64.fadeout_count or as64.fadein_count):
+            debug_log.log("fade_reset", reason=reason,
+                          fo=as64.fadeout_count, fi=as64.fadein_count)
         as64.fadeout_count = 0
         as64.fadein_count = 0

@@ -9,7 +9,7 @@ from as64core import route_loader, config, livesplit
 from as64core.resource_utils import base_path, resource_path, absolute_path, rel_to_abs, abs_to_rel
 from . import constants
 from .widgets import PictureButton, StateButton, StarCountDisplay, SplitListWidget
-from .dialogs import AboutDialog, CaptureEditor, SettingsDialog, RouteEditor, ResetGeneratorDialog, OutputDialog
+from .dialogs import AboutDialog, CaptureEditor, SettingsDialog, RouteEditor, ResetGeneratorDialog, OutputDialog, DebugLogDialog
 
 class App(QtWidgets.QMainWindow):
     start = QtCore.pyqtSignal()
@@ -77,7 +77,8 @@ class App(QtWidgets.QMainWindow):
             "settings_dialog": SettingsDialog(self),
             "route_editor": RouteEditor(self),
             "reset_dialog": ResetGeneratorDialog(self),
-            "output_dialog": OutputDialog(self)
+            "output_dialog": OutputDialog(self),
+            "debug_log_dialog": DebugLogDialog(self)
         }
 
         self._routes = {}
@@ -345,6 +346,8 @@ class App(QtWidgets.QMainWindow):
         context_menu.addSeparator()
         output_action = context_menu.addAction("Show Output")
         context_menu.addSeparator()
+        debug_log_action = context_menu.addAction("Show Split Debug Log")
+        context_menu.addSeparator()
         popout_action = context_menu.addAction("Pop Out LiveSplit View")
         context_menu.addSeparator()
         autostart_action = QtGui.QAction("Autostart", self, checkable=True)
@@ -379,6 +382,8 @@ class App(QtWidgets.QMainWindow):
             self.dialogs["reset_dialog"].show()
         elif action == output_action:
             self.dialogs["output_dialog"].show()
+        elif action == debug_log_action:
+            self.dialogs["debug_log_dialog"].show()
         elif action == popout_action:
             self._pop_out_livesplit()
         elif action == autostart_action:
@@ -538,6 +543,11 @@ class App(QtWidgets.QMainWindow):
             self.dialogs["output_dialog"].close()
             time.sleep(0.1)
         except AttributeError:
+            pass
+
+        try:
+            self.dialogs["debug_log_dialog"].close()
+        except (AttributeError, KeyError):
             pass
 
         self.stop.emit()

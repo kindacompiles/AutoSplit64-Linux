@@ -12,6 +12,25 @@ def is_white(image, threshold=0.8):
     return np.sum(img_1d > threshold) > len(img_1d) * 0.99
 
 
+def black_ratio(image, threshold=0.1):
+    """Fraction (0..1) of pixels darker than ``threshold``.
+
+    This is the quantity :func:`is_black` thresholds against (it returns True
+    when this ratio exceeds its ``percent_threshold``). Exposed on its own so
+    the debug log can show the actual reading behind a fade decision rather
+    than just the yes/no. Diagnostics-only; not used in the detection path.
+    """
+    img_1d = convert_to_np([image]).flatten()
+    return float(np.sum(img_1d < threshold)) / len(img_1d)
+
+
+def white_ratio(image, threshold=0.8):
+    """Fraction (0..1) of pixels brighter than ``threshold`` (see
+    :func:`black_ratio`)."""
+    img_1d = convert_to_np([image]).flatten()
+    return float(np.sum(img_1d > threshold)) / len(img_1d)
+
+
 def convert_to_np(img_array):
     # Convert to numpy array and normalize
     np_img = np.array(img_array).astype(np.float32)
