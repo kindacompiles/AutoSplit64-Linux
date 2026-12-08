@@ -145,10 +145,12 @@ Right-click → **Edit Coordinates**. Pick how AutoSplit64 sees the game:
   add the **AS64+ Frame grabber** effect filter to your SM64 source in OBS and
   tick **Use OBS Plugin** here. The plugin copies frames *before* OBS applies
   any resizing/overlays, so your scene layout never affects recognition.
-- **V4L2 capture card** — untick **Use OBS Plugin** and choose your
-  `/dev/videoN` device. This reads the card directly. Note: only **one** program
-  can open a V4L2 device at a time, so you can't share the card with OBS while
-  using this mode.
+- **V4L2 capture card** *(experimental)* — untick **Use OBS Plugin** and choose
+  your `/dev/videoN` device. This reads the card directly. Note: only **one**
+  program can open a V4L2 device at a time, so you can't share the card with OBS
+  while using this mode. This path is newer and far less tested than OBS
+  capture; OBS is the recommended, battle-tested method. If you try V4L2 and hit
+  trouble, please [open an issue](https://github.com/kindacompiles/AutoSplit64-Linux/issues).
 
 Press **Capture Screen** to preview a frame, then **Auto Detect Region** (do
 this on a bright frame, e.g. a star-select screen). Nudge the region so it sits
