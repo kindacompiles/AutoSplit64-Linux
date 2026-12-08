@@ -161,6 +161,10 @@ config.ini
 # the app derives VERSION from the tag, so this must never be committed stale)
 as64gui/_version.py
 
+CLAUDE.md
+.claude/
+*Spec for Claude Code*
+
 # Packaging / build artifacts
 *.AppImage
 AppDir/
