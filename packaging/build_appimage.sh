@@ -123,6 +123,13 @@ do_build() {
   # Drop any copied bytecode/venv cruft.
   find "$appdir/usr/app" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
 
+  # Inject the build version (from the git tag) so the app reports it at runtime
+  # instead of a hand-maintained constant. Stripped of the leading 'v' so it
+  # compares cleanly against GitHub release tag names (see constants._detect_version).
+  local app_version; app_version="$(cd "$REPO_DIR" && git describe --tags --always 2>/dev/null || echo dev)"
+  printf 'VERSION = "%s"\n' "${app_version#v}" > "$appdir/usr/app/as64gui/_version.py"
+  log "Injected app version: ${app_version#v}"
+
   # --- 5. Bundle the xcb/xkb support libs -----------------------------------
   log "Bundling Qt xcb support libraries"
   local search=(/usr/lib64 /usr/lib /lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu)

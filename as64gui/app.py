@@ -456,10 +456,22 @@ class App(QtWidgets.QMainWindow):
         
         def on_button_clicked(button):
             if button == download_btn:
-                QtGui.QDesktopServices.openUrl(QtCore.QUrl(f"https://github.com/{constants.GITHUB_REPO}/releases/latest"))
+                self._open_url(f"https://github.com/{constants.GITHUB_REPO}/releases/latest")
 
         msg.buttonClicked.connect(on_button_clicked)
         msg.exec()
+
+    def _open_url(self, url):
+        # QDesktopServices.openUrl relies on a portal/xdg-open that often
+        # silently no-ops on Wayland (and isn't always found from inside an
+        # AppImage); fall back to Python's webbrowser so the link actually
+        # opens. Mirrors AboutDialog._open_url.
+        if not QtGui.QDesktopServices.openUrl(QtCore.QUrl(url)):
+            try:
+                import webbrowser
+                webbrowser.open(url)
+            except Exception:
+                pass
 
     def parse_version(self, version_str):
         version = version_str.lstrip('v')

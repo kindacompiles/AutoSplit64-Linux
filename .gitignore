@@ -157,6 +157,10 @@ config.ini
 .log
 *.log
 
+# Build-injected version (written from the git tag by build_appimage.sh;
+# the app derives VERSION from the tag, so this must never be committed stale)
+as64gui/_version.py
+
 # Packaging / build artifacts
 *.AppImage
 AppDir/
