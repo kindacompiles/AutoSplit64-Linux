@@ -123,12 +123,17 @@ do_build() {
   # Drop any copied bytecode/venv cruft.
   find "$appdir/usr/app" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
 
-  # Inject the build version (from the git tag) so the app reports it at runtime
-  # instead of a hand-maintained constant. Stripped of the leading 'v' so it
-  # compares cleanly against GitHub release tag names (see constants._detect_version).
-  local app_version; app_version="$(cd "$REPO_DIR" && git describe --tags --always 2>/dev/null || echo dev)"
-  printf 'VERSION = "%s"\n' "${app_version#v}" > "$appdir/usr/app/as64gui/_version.py"
-  log "Injected app version: ${app_version#v}"
+  # Inject the build version so the app reports it at runtime instead of a
+  # hand-maintained constant. Prefer a version handed in from the host: inside
+  # the build container git runs as root on a host-owned checkout and refuses it
+  # ("dubious ownership"), so deriving it here alone would fall back to "dev".
+  # Mark the checkout safe, then fall back to git, then "dev". Stripped of the
+  # leading 'v' so it compares cleanly against release tags (constants._detect_version).
+  git config --global --add safe.directory "$REPO_DIR" 2>/dev/null || true
+  local app_version="${AS64_VERSION:-$(cd "$REPO_DIR" && git describe --tags --always 2>/dev/null || echo dev)}"
+  app_version="${app_version#v}"
+  printf 'VERSION = "%s"\n' "$app_version" > "$appdir/usr/app/as64gui/_version.py"
+  log "Injected app version: $app_version"
 
   # --- 5. Bundle the xcb/xkb support libs -----------------------------------
   log "Bundling Qt xcb support libraries"
@@ -167,10 +172,9 @@ do_build() {
   log "Fetching appimagetool"
   curl -fsSL "$APPIMAGETOOL_URL" -o "$work/appimagetool"
   chmod +x "$work/appimagetool"
-  local version; version="$(cd "$REPO_DIR" && git describe --tags --always 2>/dev/null || echo dev)"
-  local out="$OUTPUT_DIR/AutoSplit64-${version}-x86_64.AppImage"
+  local out="$OUTPUT_DIR/AutoSplit64-${app_version}-x86_64.AppImage"
   log "Packaging -> $out"
-  ( cd "$work" && ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 VERSION="$version" \
+  ( cd "$work" && ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 VERSION="$app_version" \
       ./appimagetool --no-appstream "$appdir" "$out" )
   chmod +x "$out"
   log "Done: $out"
@@ -196,10 +200,14 @@ run_in_container() {
   # The container mounts the repo at /src, so the build writes to /src/dist,
   # which is the host's dist/. (Custom -o is honoured by --native builds; a
   # container build always lands in the repo's dist/.)
+  # Derive the version on the host (git works here; inside the container the
+  # host-owned checkout trips git's "dubious ownership" guard) and hand it in.
+  local host_version; host_version="$(cd "$REPO_DIR" && git describe --tags --always 2>/dev/null || echo dev)"
   "$engine" run --rm \
     -v "$REPO_DIR:/src:Z" \
     -w /src \
     -e IN_CONTAINER=1 \
+    -e AS64_VERSION="$host_version" \
     "$BUILD_IMAGE" \
     bash /src/packaging/build_appimage.sh --_build
 }
