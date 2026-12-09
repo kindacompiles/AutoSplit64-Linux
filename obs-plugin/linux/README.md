@@ -17,6 +17,11 @@ Dependencies: `cmake`, a C compiler, and the OBS development headers
 (`libobs-dev` on Debian/Ubuntu, `obs-studio-devel` on Fedora, `obs-studio` on
 Arch). The build produces `build/autosplit64plus-framegrabber.so`.
 
+On Arch the OBS headers `#include <simde/x86/sse2.h>`, but `simde` is
+only a build-time dependency of the `obs-studio` package and is not pulled in by
+installing it. If the build fails with `fatal error: simde/x86/sse2.h: No such
+file or directory`, install it: `sudo pacman -S simde`.
+
 ## Install
 
 Copy the `.so` into an OBS plugin directory, then restart OBS.

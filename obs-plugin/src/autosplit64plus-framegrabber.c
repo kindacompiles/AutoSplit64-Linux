@@ -5,6 +5,7 @@
  */
 
 #include <obs-module.h>
+#include <graphics/vec4.h>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -379,11 +380,27 @@ static void filter_render(void *data, gs_effect_t *effect)
 		if (!effect)
 			effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
 
+		struct vec4 clear_color;
+		vec4_zero(&clear_color);
+		gs_clear(GS_CLEAR_COLOR, &clear_color, 0.0f, 0);
 		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f, 100.0f);
-		gs_blend_state_push();
-		gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
-		obs_source_video_render(target);
-		gs_blend_state_pop();
+
+		/*
+		 * Render the source through the standard filter pipeline rather than
+		 * calling obs_source_video_render(target) on it directly. On Linux the
+		 * direct call fails for PipeWire/DMA-BUF captures (screen/window
+		 * capture) when nested inside our own texrender: the frame comes back
+		 * black and OBS logs "No vertex shader specified" / "device_draw (GL)
+		 * failed" every frame. process_filter_begin/end converts the source to
+		 * a plain texture the same way built-in effect filters (e.g. Color
+		 * Correction) do, which those captures render correctly. V4L2 / capture
+		 * cards worked either way.
+		 */
+		if (obs_source_process_filter_begin(filter->context, GS_BGRA, OBS_NO_DIRECT_RENDERING)) {
+			obs_source_process_filter_end(filter->context,
+						      obs_get_base_effect(OBS_EFFECT_DEFAULT),
+						      width, height);
+		}
 		gs_texrender_end(filter->render);
 
 		gs_stage_texture(filter->staging, gs_texrender_get_texture(filter->render));
