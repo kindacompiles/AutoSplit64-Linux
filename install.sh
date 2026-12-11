@@ -67,7 +67,9 @@ detect_pkg() {
         DEPS="git cmake gcc gcc-c++ pkgconf-pkg-config obs-studio-devel"
     elif command -v pacman >/dev/null 2>&1; then
         PKG=pacman; INSTALL_CMD="sudo pacman -S --needed --noconfirm"
-        DEPS="git cmake base-devel pkgconf obs-studio"
+        # simde: the Arch obs-studio headers #include <simde/x86/sse2.h> but the
+        # package does not pull simde in, so the plugin build needs it explicitly.
+        DEPS="git cmake base-devel pkgconf obs-studio simde"
     elif command -v zypper >/dev/null 2>&1; then
         PKG=zypper; INSTALL_CMD="sudo zypper install -y"
         DEPS="git cmake gcc gcc-c++ pkgconf obs-studio-devel"
@@ -133,6 +135,9 @@ ensure_build_deps() {
     command -v cmake >/dev/null 2>&1 || need=1
     command -v cc >/dev/null 2>&1 || command -v gcc >/dev/null 2>&1 || need=1
     pkg-config --exists libobs 2>/dev/null || need=1
+    # On Arch the OBS headers #include <simde/x86/sse2.h> but obs-studio does not
+    # pull simde in; if its header is absent the plugin build fails, so install it.
+    [ "$PKG" = pacman ] && [ ! -e /usr/include/simde/x86/sse2.h ] && need=1
     [ "$need" = "0" ] && { ok "Build tools and OBS headers already present."; return 0; }
 
     if [ -z "$PKG" ]; then
